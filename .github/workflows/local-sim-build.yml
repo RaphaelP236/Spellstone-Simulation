@@ -34,7 +34,7 @@ jobs:
           echo "3053592af66128269efab37fe7851a4894920b27c442aeec99ce4d34d17c07e3  $RUNNER_TEMP/python.pkg" | shasum -a 256 --check
           sudo installer -pkg "$RUNNER_TEMP/python.pkg" -target /
           echo 'PYTHON_BIN=/Library/Frameworks/Python.framework/Versions/3.13/bin/python3.13' >> "$GITHUB_ENV"
-          lipo -verify_arch x86_64 arm64 /Library/Frameworks/Python.framework/Versions/3.13/Python
+          lipo /Library/Frameworks/Python.framework/Versions/3.13/Python -verify_arch x86_64 arm64
       - name: Install Linux desktop build dependencies
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y python3-tk libsecret-1-0 xvfb
@@ -55,7 +55,7 @@ jobs:
       - name: Check both Mac processor slices and Intel startup
         if: runner.os == 'macOS'
         run: |
-          lipo -verify_arch x86_64 arm64 family-sim-tool/local-app/dist/FamilySimTool-Local.app/Contents/MacOS/FamilySimTool-Local
+          lipo family-sim-tool/local-app/dist/FamilySimTool-Local.app/Contents/MacOS/FamilySimTool-Local -verify_arch x86_64 arm64
           family-sim-tool/local-app/dist/FamilySimTool-Local.app/Contents/MacOS/FamilySimTool-Local --self-check "$RUNNER_TEMP/app-check.json"
       - name: Upload application and check results
         uses: actions/upload-artifact@v4
