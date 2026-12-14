@@ -1,0 +1,30 @@
+name: Check final local simulator on Apple Silicon
+on:
+  push:
+    branches: ['codex/local-sim-platform-check-*']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  check-apple-silicon:
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: FamilySimTool-macOS-Universal
+          path: artifact
+          run-id: 49348250198
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Verify native arm64 and test final Mac package
+        shell: bash
+        run: |
+          test "$(uname -m)" = "arm64"
+          archive=$(find artifact -name '*-macOS-Universal.zip' -print -quit)
+          ditto -x -k "$archive" "$RUNNER_TEMP/mac-check"
+          app_path=$(find "$RUNNER_TEMP/mac-check" -type d -name FamilySimTool-Local.app -print -quit)
+          "$app_path/Contents/MacOS/FamilySimTool-Local" --self-check "$RUNNER_TEMP/apple-silicon-check.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AppleSilicon-check
+          path: ${{ runner.temp }}/apple-silicon-check.json
