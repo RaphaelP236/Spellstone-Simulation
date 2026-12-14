@@ -1,0 +1,93 @@
+name: Build local simulator for Mac and Linux
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - 'codex/local-sim-platform-builds-*'
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15-intel
+            label: macOS-Universal
+          - runner: ubuntu-22.04
+            label: Linux-x86_64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    env:
+      PYTHON_BIN: python
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Check inventory replacement rules and scoring
+        run: node --test family-sim-tool/test/replacements.test.mjs
+      - uses: actions/setup-python@v5
+        if: runner.os == 'Linux'
+        with:
+          python-version: '3.13'
+      - name: Install official universal2 Python on Mac builder
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          curl --fail --location --retry 3 https://www.python.org/ftp/python/3.13.17/python-3.13.17-macos11.pkg -o "$RUNNER_TEMP/python.pkg"
+          echo "3053592af66128269efab37fe7851a4894920b27c442aeec99ce4d34d17c07e3  $RUNNER_TEMP/python.pkg" | shasum -a 256 --check
+          sudo installer -pkg "$RUNNER_TEMP/python.pkg" -target /
+          echo 'PYTHON_BIN=/Library/Frameworks/Python.framework/Versions/3.13/bin/python3.13' >> "$GITHUB_ENV"
+          lipo /Library/Frameworks/Python.framework/Versions/3.13/Python -verify_arch x86_64 arm64
+      - name: Install Linux desktop build dependencies
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y python3-tk libsecret-1-0 xvfb
+      - name: Install packaging dependencies
+        run: '"$PYTHON_BIN" -m pip install -r family-sim-tool/local-app/requirements-build.txt'
+      - name: Test credential boundaries and storage adapters
+        working-directory: family-sim-tool/local-app
+        run: '"$PYTHON_BIN" -m unittest -v test_server.py test_storage.py'
+      - name: Build Linux application
+        if: runner.os == 'Linux'
+        run: '"$PYTHON_BIN" family-sim-tool/local-app/build.py'
+      - name: Build one universal Mac application
+        if: runner.os == 'macOS'
+        run: '"$PYTHON_BIN" family-sim-tool/local-app/build.py --mac-arch universal2'
+      - name: Check Linux application startup
+        if: runner.os == 'Linux'
+        run: xvfb-run -a family-sim-tool/local-app/dist/FamilySimTool-Local --self-check "$RUNNER_TEMP/app-check.json"
+      - name: Check both Mac processor slices and Intel startup
+        if: runner.os == 'macOS'
+        run: |
+          lipo family-sim-tool/local-app/dist/FamilySimTool-Local.app/Contents/MacOS/FamilySimTool-Local -verify_arch x86_64 arm64
+          family-sim-tool/local-app/dist/FamilySimTool-Local.app/Contents/MacOS/FamilySimTool-Local --self-check "$RUNNER_TEMP/app-check.json"
+      - name: Upload application and check results
+        uses: actions/upload-artifact@v4
+        with:
+          name: FamilySimTool-${{ matrix.label }}
+          if-no-files-found: error
+          path: |
+            family-sim-tool/local-app/dist/FamilySimTool-Local-*.zip
+            family-sim-tool/local-app/dist/FamilySimTool-Local-*.tar.gz
+            ${{ runner.temp }}/app-check.json
+  check-apple-silicon:
+    needs: build
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: FamilySimTool-macOS-Universal
+          path: artifact
+      - name: Test the same universal download on Apple Silicon
+        shell: bash
+        run: |
+          archive=$(find artifact -name '*-macOS-Universal.zip' -print -quit)
+          ditto -x -k "$archive" "$RUNNER_TEMP/mac-check"
+          app_path=$(find "$RUNNER_TEMP/mac-check" -type d -name FamilySimTool-Local.app -print -quit)
+          "$app_path/Contents/MacOS/FamilySimTool-Local" --self-check "$RUNNER_TEMP/apple-silicon-check.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AppleSilicon-check
+          path: ${{ runner.temp }}/apple-silicon-check.json
