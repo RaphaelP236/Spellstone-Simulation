@@ -1,0 +1,4 @@
+PyInstaller==6.22.3
+keyring>=25.7,<26
+secretstorage>=3.3,<4; sys_platform == "linux"
+certifi>=2025.1.31
